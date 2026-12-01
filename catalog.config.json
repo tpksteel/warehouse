@@ -1,0 +1,16 @@
+{
+  "org": "tpksteel",
+  "exclude": ["warehouse", "claude-standard"],
+  "people": {
+    "WisnakeX": "Волков Андрей",
+    "learnpartner": "Куликов Павел",
+    "SomebodyDaDaDa-tpk": "Куликов Даниил",
+    "artem-musienko": "Мусиенко Артём"
+  },
+  "publish_readme": false,
+  "readme_skip_sections": [
+    "Где взять готовую программу",
+    "Для тех, кто дорабатывает программу",
+    "Кто отвечает"
+  ]
+}

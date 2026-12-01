@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex">
+  <title>TPK Warehouse</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header>
+  <img class="header-logo" src="tpk-logo.png" alt="TPK Warehouse">
+  <div class="search-wrap">
+    <input id="search" type="text" placeholder="Поиск по названию...">
+  </div>
+</header>
+
+<div class="filters">
+  <select id="tekla-filter" class="filter-select filter-tekla">
+    <option value="all">Все версии Tekla</option>
+  </select>
+
+  <select id="author-filter" class="filter-select filter-author">
+    <option value="all">Все авторы</option>
+  </select>
+
+  <select id="sort-select" class="filter-select filter-sort" title="Сортировка">
+    <option value="new">Сначала новые</option>
+    <option value="name">По названию</option>
+    <option value="downloads">По скачиваниям</option>
+  </select>
+
+  <div class="view-toggle">
+    <button class="view-btn active" id="btn-grid" title="Карточки">
+      <svg viewBox="0 0 16 16" fill="currentColor">
+        <rect x="0" y="0" width="7" height="7" rx="1.5"/><rect x="9" y="0" width="7" height="7" rx="1.5"/>
+        <rect x="0" y="9" width="7" height="7" rx="1.5"/><rect x="9" y="9" width="7" height="7" rx="1.5"/>
+      </svg>
+    </button>
+    <button class="view-btn" id="btn-list" title="Список">
+      <svg viewBox="0 0 16 16" fill="currentColor">
+        <rect x="0" y="1" width="16" height="2.5" rx="1"/><rect x="0" y="6" width="16" height="2.5" rx="1"/>
+        <rect x="0" y="11" width="16" height="2.5" rx="1"/>
+      </svg>
+    </button>
+  </div>
+</div>
+
+<main>
+  <div class="meta-bar"><span id="meta-hint"></span><span id="meta-updated"></span></div>
+  <div id="catalog-output"><div class="grid"><div class="empty">Загрузка...</div></div></div>
+</main>
+
+<script src="common.js"></script>
+<script>
+  const STATE_KEY = 'tpksteelCatalogState';
+  let products = [];
+  const state = { view: 'grid', tekla: 'all', author: 'all', sort: 'new', search: '' };
+
+  const el = id => document.getElementById(id);
+
+  /* ── отбор и порядок ── */
+  function visibleProducts() {
+    const q = state.search.trim().toLowerCase();
+    const list = products.filter(p =>
+      // Программа без указанной версии Tekla подходит под любую.
+      (state.tekla === 'all' || !p.tekla.length || p.tekla.includes(state.tekla)) &&
+      (state.author === 'all' || p.author === state.author) &&
+      (!q || p.name.toLowerCase().includes(q) || p.description.toLowerCase().includes(q))
+    );
+    // products уже отсортирован «сначала новые».
+    if (state.sort === 'name') list.sort((a, b) => a.name.localeCompare(b.name, 'ru', { sensitivity: 'base' }));
+    if (state.sort === 'downloads') list.sort((a, b) => b.downloads - a.downloads);
+    return list;
+  }
+
+  /* ── разметка ── */
+  function downloadButton(p) {
+    const tekla = state.tekla !== 'all' ? state.tekla : null;
+    const asset = pickAsset(p.versions[0], tekla);
+    return asset
+      ? `<a class="download-btn" href="${esc(asset.url)}" title="${esc(asset.name)} · ${formatSize(asset.size)}">${DL_SVG}</a>`
+      : '';
+  }
+
+  function chips(p) {
+    const latest = p.versions[0];
+    return `<div class="card-meta">
+      ${p.tekla.length ? `<span class="chip chip-tekla">Tekla ${esc(p.tekla.length > 2 ? `${p.tekla[0]}–${p.tekla.at(-1)}` : p.tekla.join(', '))}</span>` : ''}
+      <span class="chip" title="Последняя версия">${esc(latest.version)}</span>
+      ${p.author ? `<span class="chip">${esc(p.author)}</span>` : ''}
+    </div>`;
+  }
+
+  function cardHTML(p) {
+    const image = p.image
+      ? `<img class="card-image" src="${esc(p.image)}" alt="" loading="lazy">`
+      : `<div class="card-image-placeholder">&#128230;</div>`;
+    return `<div class="card" data-id="${esc(p.id)}">
+      ${image}
+      <div class="card-body">
+        <div class="card-top">
+          <div class="card-name">${esc(p.name)}</div>
+          <span class="download-count" title="Скачиваний">${p.downloads || ''}</span>${downloadButton(p)}
+        </div>
+        <div class="card-desc">${esc(p.description)}</div>
+        ${chips(p)}
+      </div>
+    </div>`;
+  }
+
+  function tileHTML(p) {
+    const image = p.image
+      ? `<img class="list-tile-img" src="${esc(p.image)}" alt="" loading="lazy">`
+      : `<div class="list-tile-img-placeholder">&#128230;</div>`;
+    return `<div class="list-tile" data-id="${esc(p.id)}">
+      ${image}
+      <div class="list-tile-body">
+        <div class="list-tile-top">
+          <div class="list-tile-name">${esc(p.name)}</div>
+          <span class="download-count" title="Скачиваний">${p.downloads || ''}</span>${downloadButton(p)}
+        </div>
+        <div class="list-tile-desc">${esc(p.description)}</div>
+      </div>
+    </div>`;
+  }
+
+  function render() {
+    try { localStorage.setItem(STATE_KEY, JSON.stringify(state)); } catch {}
+    const list = visibleProducts();
+    el('catalog-output').innerHTML = !list.length
+      ? '<div class="grid"><div class="empty">Ничего не найдено</div></div>'
+      : state.view === 'grid'
+        ? `<div class="grid">${list.map(cardHTML).join('')}</div>`
+        : `<div class="list-grid">${list.map(tileHTML).join('')}</div>`;
+  }
+
+  /* ── фильтры ── */
+  function fillSelect(select, firstLabel, values, label = v => v) {
+    select.innerHTML = `<option value="all">${firstLabel}</option>` +
+      values.map(v => `<option value="${esc(v)}">${esc(label(v))}</option>`).join('');
+  }
+
+  function restoreState() {
+    let saved = {};
+    try { saved = JSON.parse(localStorage.getItem(STATE_KEY)) || {}; } catch {}
+    const has = (select, value) => [...select.options].some(o => o.value === value);
+    if (saved.view === 'grid' || saved.view === 'list') state.view = saved.view;
+    if (has(el('tekla-filter'), saved.tekla)) state.tekla = saved.tekla;
+    if (has(el('author-filter'), saved.author)) state.author = saved.author;
+    if (has(el('sort-select'), saved.sort)) state.sort = saved.sort;
+    if (typeof saved.search === 'string') state.search = saved.search;
+
+    el('tekla-filter').value = state.tekla;
+    el('author-filter').value = state.author;
+    el('sort-select').value = state.sort;
+    el('search').value = state.search;
+    setView(state.view);
+  }
+
+  function setView(view) {
+    state.view = view;
+    el('btn-grid').classList.toggle('active', view === 'grid');
+    el('btn-list').classList.toggle('active', view === 'list');
+  }
+
+  el('tekla-filter').addEventListener('change', e => { state.tekla = e.target.value; render(); });
+  el('author-filter').addEventListener('change', e => { state.author = e.target.value; render(); });
+  el('sort-select').addEventListener('change', e => { state.sort = e.target.value; render(); });
+  el('search').addEventListener('input', e => { state.search = e.target.value; render(); });
+  el('btn-grid').addEventListener('click', () => { setView('grid'); render(); });
+  el('btn-list').addEventListener('click', () => { setView('list'); render(); });
+
+  el('catalog-output').addEventListener('click', e => {
+    const item = e.target.closest('.card, .list-tile');
+    if (!item || e.target.closest('.download-btn')) return;
+    location.href = `product.html?id=${encodeURIComponent(item.dataset.id)}`;
+  });
+
+  /* ── загрузка ── */
+  (async () => {
+    let data;
+    try {
+      data = await loadCatalog();
+    } catch {
+      el('catalog-output').innerHTML = '<div class="grid"><div class="empty">Не удалось загрузить каталог</div></div>';
+      return;
+    }
+    products = data.products || [];
+    fillSelect(el('tekla-filter'), 'Все версии Tekla', [...new Set(products.flatMap(p => p.tekla))].sort(), v => `Tekla ${v}`);
+    fillSelect(el('author-filter'), 'Все авторы', [...new Set(products.map(p => p.author).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ru')));
+    el('meta-hint').innerHTML = loginHint(data.org);
+    if (data.updatedAt) {
+      el('meta-updated').textContent = 'Обновлено: ' + new Date(data.updatedAt).toLocaleString('ru-RU',
+        { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    }
+    restoreState();
+    render();
+  })();
+</script>
+</body>
+</html>

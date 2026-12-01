@@ -1,0 +1,51 @@
+# Обновление каталога программ.
+# Каждые полчаса читает релизы всех репозиториев организации и, если что-то изменилось,
+# записывает docs/catalog.json. Страница (GitHub Pages, папка docs) обновляется сама.
+#
+# Нужен один секрет репозитория ORG_READ_TOKEN: токен с правом чтения репозиториев
+# организации. Как его создать, написано в README.
+
+name: collect
+
+on:
+  schedule:
+    - cron: '7,37 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/**'
+      - 'catalog.config.json'
+      - '.github/workflows/collect.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: collect
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Collect releases
+        env:
+          GH_TOKEN: ${{ secrets.ORG_READ_TOKEN }}
+        run: python3 scripts/collect.py
+
+      - name: Save catalog
+        run: |
+          git add docs
+          if git diff --staged --quiet; then
+            echo "Каталог не изменился."
+            exit 0
+          fi
+          git config user.name "TPK Collector"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Каталог: обновление $(date -u +%Y-%m-%d)"
+          git push

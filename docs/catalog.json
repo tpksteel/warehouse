@@ -1,0 +1,97 @@
+{
+  "updatedAt": "2026-12-01T14:20:58Z",
+  "org": "tpksteel",
+  "products": [
+    {
+      "id": "tekla-model-compare",
+      "name": "Tekla Model Compare",
+      "description": "Сравнение двух моделей Tekla Structures: расхождения по сборкам, деталям, болтам и сварке",
+      "author": "Pavel Kulikov",
+      "authorUrl": null,
+      "repo": "https://github.com/tpksteel/tekla-model-compare",
+      "image": null,
+      "tekla": [],
+      "downloads": 1,
+      "instructions": null,
+      "versions": [
+        {
+          "version": "2026.12.01.2",
+          "date": "2026-12-01",
+          "notes": "* Облачная сборка",
+          "url": "https://github.com/tpksteel/tekla-model-compare/releases/tag/v2026.12.01.2",
+          "assets": [
+            {
+              "name": "TeklaCompare-2026.12.01.2.zip",
+              "size": 413280,
+              "url": "https://github.com/tpksteel/tekla-model-compare/releases/download/v2026.12.01.2/TeklaCompare-2026.12.01.2.zip",
+              "tekla": null,
+              "downloads": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dim-on-sections",
+      "name": "DimOnSections",
+      "description": "Tekla 2021: размеры на разрезах чертежа",
+      "author": "Волков Андрей",
+      "authorUrl": "https://github.com/WisnakeX",
+      "repo": "https://github.com/tpksteel/dim-on-sections",
+      "image": "images/dim-on-sections.png",
+      "tekla": [
+        "2021"
+      ],
+      "downloads": 0,
+      "instructions": null,
+      "versions": [
+        {
+          "version": "2026.12.01.3",
+          "date": "2026-12-01",
+          "notes": "* Облачная сборка",
+          "url": "https://github.com/tpksteel/dim-on-sections/releases/tag/v2026.12.01.3",
+          "assets": [
+            {
+              "name": "DimOnSections_2021-2026.12.01.3.exe",
+              "size": 212992,
+              "url": "https://github.com/tpksteel/dim-on-sections/releases/download/v2026.12.01.3/DimOnSections_2021-2026.12.01.3.exe",
+              "tekla": "2021",
+              "downloads": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "col-assembly-drw",
+      "name": "ColAssemlyDrw",
+      "description": "Tekla 2021: чертёж сборки колонна-двутавр с балками, размеры и разрезы на главном виде",
+      "author": "Волков Андрей",
+      "authorUrl": "https://github.com/WisnakeX",
+      "repo": "https://github.com/tpksteel/col-assembly-drw",
+      "image": null,
+      "tekla": [
+        "2021"
+      ],
+      "downloads": 0,
+      "instructions": null,
+      "versions": [
+        {
+          "version": "2026.12.01.2",
+          "date": "2026-12-01",
+          "notes": "* Облачная сборка",
+          "url": "https://github.com/tpksteel/col-assembly-drw/releases/tag/v2026.12.01.2",
+          "assets": [
+            {
+              "name": "ColAssemlyDrw_2021-2026.12.01.2.exe",
+              "size": 167936,
+              "url": "https://github.com/tpksteel/col-assembly-drw/releases/download/v2026.12.01.2/ColAssemlyDrw_2021-2026.12.01.2.exe",
+              "tekla": "2021",
+              "downloads": 0
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex">
+  <title>TPK Warehouse</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header>
+  <a href="index.html" style="display:flex;align-items:center">
+    <img class="header-logo" src="tpk-logo.png" alt="TPK Warehouse">
+  </a>
+  <a class="back-link" href="index.html">← Назад к каталогу</a>
+</header>
+
+<main class="narrow" id="product-root">
+  <div class="loading">Загрузка...</div>
+</main>
+
+<!-- Разбор Markdown для инструкции и списка изменений. Без этих файлов текст покажется как есть. -->
+<script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
+<script src="common.js"></script>
+<script>
+  let product = null;
+  let org = '';
+  let selected = null;        // выбранная версия программы
+  let activeTab = 'info';
+
+  function markdown(text, fallbackClass) {
+    if (window.marked && window.DOMPurify) {
+      const html = DOMPurify.sanitize(marked.parse(text));
+      // Ссылки ведут на GitHub: открываем их в новой вкладке.
+      return html.replace(/<a /g, '<a target="_blank" rel="noopener" ');
+    }
+    return `<div class="${fallbackClass}">${esc(text)}</div>`;
+  }
+
+  function assetButton(asset) {
+    const tekla = asset.tekla ? ` · Tekla ${esc(asset.tekla)}` : '';
+    return `<a class="download-btn-lg" href="${esc(asset.url)}">${DL_SVG}${esc(asset.name)} <small>${formatSize(asset.size)}${tekla}</small></a>`;
+  }
+
+  function infoPanel(p) {
+    const latest = p.versions[0];
+    const author = p.authorUrl
+      ? `<a href="${esc(p.authorUrl)}" target="_blank" rel="noopener">${esc(p.author)}</a>`
+      : esc(p.author || '—');
+    return `
+      <table class="info-table">
+        <tr><th>Автор</th><td>${author}</td></tr>
+        ${p.tekla.length ? `<tr><th>Версия Tekla</th><td>${esc(p.tekla.join(', '))}</td></tr>` : ''}
+        <tr><th>Последняя версия</th><td>${esc(latest.version)} от ${formatDate(latest.date)}</td></tr>
+        <tr><th>Всего версий</th><td>${p.versions.length}</td></tr>
+        <tr><th>Скачиваний</th><td>${p.downloads}</td></tr>
+      </table>
+      <div class="info-actions">
+        <a class="action-btn" href="${esc(p.repo)}/issues/new" target="_blank" rel="noopener">💬 Сообщить о проблеме</a>
+        <a class="action-btn" href="${esc(p.repo)}" target="_blank" rel="noopener">Репозиторий на GitHub</a>
+      </div>`;
+  }
+
+  function versionsPanel(p) {
+    return `
+      <div class="ver-section">
+        <span class="ver-label">Версия программы</span>
+        <select class="version-select" id="ver-select">
+          ${p.versions.map(v => `<option value="${esc(v.version)}" ${v === selected ? 'selected' : ''}>${esc(v.version)} — ${formatDate(v.date)}</option>`).join('')}
+        </select>
+      </div>
+      <div class="ver-section">
+        <span class="ver-label">Что изменилось</span>
+        <div class="changelog-box">
+          ${selected.notes ? markdown(selected.notes, 'instructions-plain') : '<span class="muted">Нет описания изменений для этой версии</span>'}
+        </div>
+      </div>
+      <div class="ver-section">
+        <span class="ver-label">Скачать</span>
+        <div class="download-row">${selected.assets.map(assetButton).join('')}</div>
+      </div>`;
+  }
+
+  function render() {
+    const p = product;
+    const image = p.image
+      ? `<img class="main-image" src="${esc(p.image)}" alt="">`
+      : `<div class="main-image-placeholder">&#128230;</div>`;
+    const tabs = [['info', 'Сведения'], ['versions', 'Версии']];
+    if (p.instructions) tabs.push(['instructions', 'Инструкция']);
+    const panels = {
+      info: () => infoPanel(p),
+      versions: () => versionsPanel(p),
+      instructions: () => `<div class="instructions-content">${markdown(p.instructions, 'instructions-plain')}</div>`,
+    };
+
+    document.getElementById('product-root').innerHTML = `
+      <div class="main-block">
+        ${image}
+        <div class="main-info">
+          <div class="product-name">${esc(p.name)}</div>
+          <div class="product-desc">${esc(p.description)}</div>
+          <div class="main-download">
+            ${assetButton(pickAsset(p.versions[0]))}
+            <div class="login-hint">${loginHint(org)}</div>
+          </div>
+        </div>
+      </div>
+      <div class="detail-block">
+        <div class="tabs">
+          ${tabs.map(([id, label]) => `<button class="tab-btn ${id === activeTab ? 'active' : ''}" data-tab="${id}">${label}</button>`).join('')}
+        </div>
+        <div class="tab-panel">${panels[activeTab]()}</div>
+      </div>`;
+
+    document.querySelectorAll('.tab-btn').forEach(button => button.addEventListener('click', () => {
+      activeTab = button.dataset.tab;
+      render();
+    }));
+    document.getElementById('ver-select')?.addEventListener('change', e => {
+      selected = p.versions.find(v => v.version === e.target.value) || p.versions[0];
+      render();
+    });
+  }
+
+  (async () => {
+    const root = document.getElementById('product-root');
+    const id = new URLSearchParams(location.search).get('id');
+    try {
+      const data = await loadCatalog();
+      org = data.org;
+      product = (data.products || []).find(p => p.id === id);
+    } catch {
+      root.innerHTML = '<div class="not-found">Не удалось загрузить каталог</div>';
+      return;
+    }
+    if (!product) {
+      root.innerHTML = '<div class="not-found">Программа не найдена</div>';
+      return;
+    }
+    document.title = `${product.name} — TPK Warehouse`;
+    selected = product.versions[0];
+    render();
+  })();
+</script>
+</body>
+</html>
