@@ -7,7 +7,7 @@
     "SomebodyDaDaDa-tpk": "Куликов Даниил",
     "artem-musienko": "Мусиенко Артём"
   },
-  "publish_readme": false,
+  "publish_readme": true,
   "readme_skip_sections": [
     "Где взять готовую программу",
     "Для тех, кто дорабатывает программу",
