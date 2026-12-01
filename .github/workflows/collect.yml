@@ -2,8 +2,9 @@
 # Каждые полчаса читает релизы всех репозиториев организации и, если что-то изменилось,
 # записывает docs/catalog.json. Страница (GitHub Pages, папка docs) обновляется сама.
 #
-# Нужен один секрет репозитория ORG_READ_TOKEN: токен с правом чтения репозиториев
-# организации. Как его создать, написано в README.
+# Сборщику нужен доступ на чтение репозиториев организации. Его даёт GitHub App,
+# установленное на организацию: переменная APP_CLIENT_ID и секрет APP_PRIVATE_KEY.
+# Запасной способ: личный токен в секрете ORG_READ_TOKEN. Настройка описана в README.
 
 name: collect
 
@@ -33,9 +34,19 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
+      # Временный токен приложения: действует час и отзывается в конце сборки.
+      - name: App token
+        id: app
+        if: vars.APP_CLIENT_ID != ''
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+
       - name: Collect releases
         env:
-          GH_TOKEN: ${{ secrets.ORG_READ_TOKEN }}
+          GH_TOKEN: ${{ steps.app.outputs.token || secrets.ORG_READ_TOKEN }}
         run: python3 scripts/collect.py
 
       - name: Save catalog

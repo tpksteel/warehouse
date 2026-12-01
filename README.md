@@ -46,22 +46,34 @@
 
 ## Первая настройка (один раз, делает администратор)
 
-1. Создать токен, которым сборщик читает закрытые репозитории: https://github.com/settings/personal-access-tokens/new
-   - Resource owner: `tpksteel`
-   - Repository access: All repositories
-   - Permissions, Repository: `Contents` Read-only (`Metadata` Read-only добавится сам)
-   - Срок: один год. За неделю до конца GitHub пришлёт письмо, токен нужно выпустить заново.
-2. Сохранить его в секрет этого репозитория. Команда сама спросит значение, в чат и в файлы токен вставлять не нужно:
+Сборщику нужно право читать закрытые репозитории организации. Его даёт приложение GitHub (GitHub App): оно принадлежит организации, а не человеку, и не имеет срока действия.
+
+1. Создать приложение: https://github.com/organizations/tpksteel/settings/apps/new
+   - GitHub App name: `tpksteel-warehouse`
+   - Homepage URL: `https://tpksteel.github.io/warehouse/`
+   - Webhook: снять галочку Active
+   - Repository permissions: `Contents` Read-only (`Metadata` Read-only добавится сам). Больше ничего.
+   - Where can this GitHub App be installed: Only on this account
+2. На странице созданного приложения скопировать Client ID. Ниже нажать Generate a private key: скачается файл `.pem`.
+3. Слева Install App, затем Install рядом с `tpksteel`, выбрать All repositories.
+4. Передать репозиторию каталога Client ID и ключ. Ключ читается прямо из файла, вставлять его никуда не нужно:
 
    ```
-   gh secret set ORG_READ_TOKEN --repo tpksteel/warehouse
+   gh variable set APP_CLIENT_ID --repo tpksteel/warehouse --body "<Client ID>"
+   gh secret set APP_PRIVATE_KEY --repo tpksteel/warehouse < "<путь к файлу .pem>"
    ```
 
-3. Запустить сборщик и убедиться, что он зелёный:
+   После этого файл `.pem` удалить с компьютера.
+5. Включить расписание и запустить сборщик. Он должен пройти зелёным:
 
    ```
+   gh workflow enable collect.yml --repo tpksteel/warehouse
    gh workflow run collect.yml --repo tpksteel/warehouse
    ```
+
+Новые репозитории организации приложение видит само. Отозвать доступ: удалить приложение в настройках организации.
+
+Запасной способ без приложения: личный токен администратора (fine-grained, Resource owner `tpksteel`, All repositories, `Contents` Read-only) в секрете `ORG_READ_TOKEN`. Он привязан к человеку и действует не дольше года, поэтому приложение предпочтительнее.
 
 ## Проверка на своём компьютере
 
@@ -74,6 +86,7 @@ python3 -m http.server 8765 --directory docs
 
 ## Если что-то не так
 
-- Сборщик красный с ошибкой про токен: истёк `ORG_READ_TOKEN`, повторите шаги 1 и 2.
-- Новая версия не появилась: сборщик запускается раз в полчаса, запустить сразу можно командой из шага 3.
+- Сборщик красный на шаге App token: приложение удалено, снято с организации или заменён ключ. Проверьте шаги 2–4.
+- В каталоге нет новой программы: убедитесь, что приложение установлено на All repositories.
+- Новая версия не появилась: сборщик запускается раз в полчаса, запустить сразу можно второй командой из шага 5.
 - Сборщик давно не запускался: GitHub отключает расписание в репозиториях без активности 60 дней. Сборщик раз в неделю сам обновляет каталог, чтобы этого не случалось. Если расписание всё же отключилось, включите его на вкладке Actions.

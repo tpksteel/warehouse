@@ -263,7 +263,8 @@ def collect_product(repo):
 
 def main():
     if os.environ.get("GITHUB_ACTIONS") and not os.environ.get("GH_TOKEN"):
-        sys.exit("Не задан секрет ORG_READ_TOKEN: сборщик не может прочитать репозитории организации. См. README.")
+        sys.exit("Сборщику не выдан доступ к репозиториям организации: не настроено ни приложение GitHub "
+                 "(APP_CLIENT_ID и APP_PRIVATE_KEY), ни секрет ORG_READ_TOKEN. См. README.")
 
     IMAGES.mkdir(parents=True, exist_ok=True)
     exclude = set(CONFIG.get("exclude") or [])
