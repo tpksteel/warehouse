@@ -4,7 +4,7 @@
 #
 # Сборщику нужен доступ на чтение репозиториев организации. Его даёт GitHub App,
 # установленное на организацию: переменная APP_CLIENT_ID и секрет APP_PRIVATE_KEY.
-# Запасной способ: личный токен в секрете ORG_READ_TOKEN. Настройка описана в README.
+# Настройка описана в README.
 
 name: collect
 
@@ -37,7 +37,6 @@ jobs:
       # Временный токен приложения: действует час и отзывается в конце сборки.
       - name: App token
         id: app
-        if: vars.APP_CLIENT_ID != ''
         uses: actions/create-github-app-token@v3
         with:
           client-id: ${{ vars.APP_CLIENT_ID }}
@@ -46,7 +45,7 @@ jobs:
 
       - name: Collect releases
         env:
-          GH_TOKEN: ${{ steps.app.outputs.token || secrets.ORG_READ_TOKEN }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
         run: python3 scripts/collect.py
 
       - name: Save catalog

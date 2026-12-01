@@ -263,14 +263,14 @@ def collect_product(repo):
 
 def main():
     if os.environ.get("GITHUB_ACTIONS") and not os.environ.get("GH_TOKEN"):
-        sys.exit("Сборщику не выдан доступ к репозиториям организации: не настроено ни приложение GitHub "
-                 "(APP_CLIENT_ID и APP_PRIVATE_KEY), ни секрет ORG_READ_TOKEN. См. README.")
+        sys.exit("Сборщику не выдан доступ к репозиториям организации: не настроено приложение GitHub "
+                 "(APP_CLIENT_ID и APP_PRIVATE_KEY). См. README.")
 
     IMAGES.mkdir(parents=True, exist_ok=True)
     exclude = set(CONFIG.get("exclude") or [])
     repos = [r for r in gh_list(f"orgs/{ORG}/repos?type=all") if not r.get("archived") and r["name"] not in exclude]
     if not repos:
-        sys.exit(f"GitHub не вернул ни одного репозитория организации {ORG}. Проверьте токен. Каталог не изменён.")
+        sys.exit(f"GitHub не вернул ни одного репозитория организации {ORG}. Проверьте, что приложение GitHub установлено на все репозитории. Каталог не изменён.")
 
     products = []
     for repo in sorted(repos, key=lambda r: r["name"]):
