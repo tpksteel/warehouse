@@ -12,7 +12,12 @@
   картинка     файл с «preview» или «screenshot» в имени (png, jpg, webp, gif)
   версия Tekla тема репозитория tekla-2021, год в имени файла или в описании
 
+Если в настройках включено public_downloads, файлы каждого релиза копируются
+в релизы этого (открытого) репозитория, и страница ссылается на копии: тогда
+скачать программу может любой, а не только участник организации.
+
 Запуск: python3 scripts/collect.py
+Проверка без изменений: python3 scripts/collect.py --dry-run
 Доступ к GitHub идёт через программу gh. В облаке она берёт токен из
 переменной GH_TOKEN, на компьютере использует вход, сделанный `gh auth login`.
 """
@@ -22,6 +27,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote
@@ -32,6 +38,9 @@ ORG = CONFIG["org"]
 DOCS = ROOT / "docs"
 IMAGES = DOCS / "images"
 CATALOG = DOCS / "catalog.json"
+CATALOG_REPO = f"{ORG}/{CONFIG.get('catalog_repo', 'warehouse')}"
+PUBLIC = bool(CONFIG.get("public_downloads"))
+DRY_RUN = "--dry-run" in sys.argv
 
 IMAGE_RE = re.compile(r"(preview|screenshot)[^/]*\.(png|jpe?g|webp|gif)$", re.IGNORECASE)
 IMAGE_MAX_BYTES = 2 * 1024 * 1024
@@ -52,6 +61,26 @@ def gh(path, raw=False):
             return None
         sys.exit(f"Ошибка GitHub при запросе {path}:\n{error}")
     return result.stdout
+
+
+def gh_download(path, target):
+    """Сохраняет файл релиза на диск, не загружая его целиком в память."""
+    with open(target, "wb") as out:
+        result = subprocess.run(["gh", "api", path, "-H", "Accept: application/octet-stream"],
+                                stdout=out, stderr=subprocess.PIPE)
+    if result.returncode != 0:
+        sys.exit(f"Не удалось скачать {path}:\n{result.stderr.decode('utf-8', 'replace').strip()}")
+
+
+def gh_write(*args):
+    """Команда gh с правом записи в репозиторий каталога. В облаке это токен самой сборки
+    (MIRROR_TOKEN): токен приложения умеет только читать."""
+    env = dict(os.environ)
+    if env.get("MIRROR_TOKEN"):
+        env["GH_TOKEN"] = env["MIRROR_TOKEN"]
+    result = subprocess.run(["gh", *args], capture_output=True, env=env)
+    if result.returncode != 0:
+        sys.exit(f"Ошибка GitHub: gh {' '.join(args[:3])}\n{result.stderr.decode('utf-8', 'replace').strip()}")
 
 
 def gh_json(path):
@@ -177,7 +206,9 @@ def collect_versions(full_name):
             "date": (release.get("published_at") or "")[:10],
             "notes": clean_notes(release.get("body")),
             "url": release["html_url"],
+            "_tag": release["tag_name"],
             "assets": [{
+                "_id": asset["id"],
                 "name": asset["name"],
                 "size": asset["size"],
                 "url": asset["browser_download_url"],
@@ -187,6 +218,85 @@ def collect_versions(full_name):
         })
     versions.sort(key=lambda v: v["date"], reverse=True)
     return versions
+
+
+# ── Открытые копии файлов ───────────────────────────────────────────────────
+
+# Метка в описании релиза-копии: по ней сборщик отличает свои релизы от любых других.
+COPY_MARK = "<!-- копия для каталога: {} -->"
+COPY_MARK_RE = re.compile(r"<!-- копия для каталога: \S+ -->")
+
+
+def safe_name(name):
+    """Имя файла, которое GitHub сохранит в релизе без изменений."""
+    return re.sub(r"[^A-Za-z0-9._-]", ".", name)
+
+
+def load_copies():
+    """Копии, уже лежащие в релизах репозитория каталога: {тег: {имя файла: файл}}."""
+    return {
+        release["tag_name"]: {asset["name"]: asset for asset in release["assets"]}
+        for release in gh_list(f"repos/{CATALOG_REPO}/releases")
+        if COPY_MARK_RE.search(release.get("body") or "")
+    }
+
+
+def publish_version(full_name, repo_name, title, version, copies, wanted):
+    """Кладёт файлы версии в релиз репозитория каталога и переводит ссылки на эти копии."""
+    tag = f"{repo_name}-{version['_tag']}"
+    wanted.add(tag)
+    existing = copies.get(tag)
+    with tempfile.TemporaryDirectory() as tmp:
+        to_upload = []
+        for asset in version["assets"]:
+            name = safe_name(asset["name"])
+            copy = (existing or {}).get(name)
+            if copy and copy["size"] == asset["size"]:
+                asset["downloads"] += copy.get("download_count", 0)
+            else:
+                target = Path(tmp) / name
+                if not DRY_RUN:
+                    gh_download(f"repos/{full_name}/releases/assets/{asset['_id']}", target)
+                    if target.stat().st_size != asset["size"]:
+                        sys.exit(f"Файл {asset['name']} из {full_name} скачался не полностью. Каталог не изменён.")
+                to_upload.append(str(target))
+            asset["name"] = name
+            asset["url"] = f"https://github.com/{CATALOG_REPO}/releases/download/{quote(tag)}/{quote(name)}"
+
+        if to_upload:
+            print(f"    открытая копия {tag}: {', '.join(Path(p).name for p in to_upload)}")
+            if DRY_RUN:
+                pass
+            elif existing is None:
+                notes = f"{version['notes'] or ''}\n\n{COPY_MARK.format(f'{full_name}@' + version['_tag'])}".strip()
+                gh_write("release", "create", tag, *to_upload, "--repo", CATALOG_REPO,
+                         "--title", f"{title} {version['version']}", "--notes", notes)
+            else:
+                gh_write("release", "upload", tag, *to_upload, "--repo", CATALOG_REPO, "--clobber")
+
+    # Файл убрали из исходного релиза: убираем и копию.
+    for stale in sorted(set(existing or {}) - {a["name"] for a in version["assets"]}):
+        print(f"    удаляю лишний файл копии {tag}: {stale}")
+        if not DRY_RUN:
+            gh_write("release", "delete-asset", tag, stale, "--repo", CATALOG_REPO, "--yes")
+
+
+def remove_stale_copies(copies, wanted):
+    """Удаляет копии релизов, которых больше нет в каталоге: программа исключена,
+    релиз удалён или открытое скачивание выключено."""
+    for tag in sorted(set(copies) - wanted):
+        print(f"  удаляю открытую копию {tag}")
+        if not DRY_RUN:
+            gh_write("release", "delete", tag, "--repo", CATALOG_REPO, "--yes", "--cleanup-tag")
+
+
+def without_private(value):
+    """Каталог без служебных полей (их имена начинаются с подчёркивания)."""
+    if isinstance(value, dict):
+        return {k: without_private(v) for k, v in value.items() if not k.startswith("_")}
+    if isinstance(value, list):
+        return [without_private(v) for v in value]
+    return value
 
 
 # ── Картинка и автор ────────────────────────────────────────────────────────
@@ -235,20 +345,24 @@ def collect_author(full_name, readme):
 
 # ── Сборка каталога ─────────────────────────────────────────────────────────
 
-def collect_product(repo):
+def collect_product(repo, copies, wanted):
     full_name, name, branch = repo["full_name"], repo["name"], repo["default_branch"]
     versions = collect_versions(full_name)
     if not versions:
         return None
     readme_bytes = gh(f"repos/{full_name}/readme", raw=True)
     readme = readme_bytes.decode("utf-8", "replace") if readme_bytes else ""
+    title = readme_title(readme) or name
+    if PUBLIC:
+        for version in versions:
+            publish_version(full_name, name, title, version, copies, wanted)
     author, author_url = collect_author(full_name, readme)
     instructions = None
     if readme and CONFIG.get("publish_readme"):
         instructions = readme_instructions(readme, repo["html_url"], branch)
     return {
         "id": name,
-        "name": readme_title(readme) or name,
+        "name": title,
         "description": (repo.get("description") or "").strip(),
         "author": author,
         "authorUrl": author_url,
@@ -272,25 +386,33 @@ def main():
     if not repos:
         sys.exit(f"GitHub не вернул ни одного репозитория организации {ORG}. Проверьте, что приложение GitHub установлено на все репозитории. Каталог не изменён.")
 
+    copies, wanted = load_copies(), set()
     products = []
     for repo in sorted(repos, key=lambda r: r["name"]):
-        product = collect_product(repo)
+        product = collect_product(repo, copies, wanted)
         if product:
             products.append(product)
             print(f"  {repo['name']}: {product['name']}, версий: {len(product['versions'])}")
         else:
             print(f"  {repo['name']}: релизов нет, пропущен")
     products.sort(key=lambda p: (p["versions"][0]["date"], p["id"]), reverse=True)
+    products = without_private(products)
 
     previous = json.loads(CATALOG.read_text(encoding="utf-8")) if CATALOG.exists() else {}
     if previous.get("products") and not products and "--allow-empty" not in sys.argv:
         sys.exit("Ни у одной программы не нашлось релизов, хотя раньше они были. Каталог не изменён.")
 
+    remove_stale_copies(copies, wanted)
+    if DRY_RUN:
+        print("Проверка: на GitHub и в каталоге ничего не изменено.")
+        return
+
     now = datetime.now(timezone.utc)
     fresh = False
     if previous.get("updatedAt"):
         fresh = now - datetime.strptime(previous["updatedAt"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc) < HEARTBEAT
-    if previous.get("products") == products and previous.get("org") == ORG and fresh:
+    body = {"org": ORG, "publicDownloads": PUBLIC, "products": products}
+    if {k: v for k, v in previous.items() if k != "updatedAt"} == body and fresh:
         print("Изменений нет.")
         return
 
@@ -299,7 +421,7 @@ def main():
         if image.is_file() and image.name not in keep and not image.name.startswith("."):
             image.unlink()
 
-    catalog = {"updatedAt": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "org": ORG, "products": products}
+    catalog = {"updatedAt": now.strftime("%Y-%m-%dT%H:%M:%SZ"), **body}
     CATALOG.write_text(json.dumps(catalog, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"Каталог обновлён: программ {len(products)}.")
 

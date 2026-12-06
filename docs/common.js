@@ -29,6 +29,8 @@ function pickAsset(version, tekla) {
   return (tekla && assets.find(a => a.tekla === tekla)) || assets[0] || null;
 }
 
-function loginHint(org) {
-  return `Файлы хранятся в закрытых репозиториях. Если GitHub показывает «404», <a href="https://github.com/login" target="_blank" rel="noopener">войдите в GitHub</a> под аккаунтом, который состоит в организации ${esc(org)}.`;
+// Подсказка у кнопок скачивания. При открытом скачивании она не нужна.
+function downloadHint(catalog) {
+  if (catalog.publicDownloads) return '';
+  return `Файлы хранятся в закрытых репозиториях. Если GitHub показывает «404», <a href="https://github.com/login" target="_blank" rel="noopener">войдите в GitHub</a> под аккаунтом, который состоит в организации ${esc(catalog.org)}.`;
 }

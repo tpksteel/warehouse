@@ -191,7 +191,7 @@
     products = data.products || [];
     fillSelect(el('tekla-filter'), 'Все версии Tekla', [...new Set(products.flatMap(p => p.tekla))].sort(), v => `Tekla ${v}`);
     fillSelect(el('author-filter'), 'Все авторы', [...new Set(products.map(p => p.author).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ru')));
-    el('meta-hint').innerHTML = loginHint(data.org);
+    el('meta-hint').innerHTML = downloadHint(data);
     if (data.updatedAt) {
       el('meta-updated').textContent = 'Обновлено: ' + new Date(data.updatedAt).toLocaleString('ru-RU',
         { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });

@@ -27,7 +27,7 @@
 <script src="common.js"></script>
 <script>
   let product = null;
-  let org = '';
+  let catalog = {};
   let selected = null;        // выбранная версия программы
   let activeTab = 'info';
 
@@ -61,7 +61,8 @@
       <div class="info-actions">
         <a class="action-btn" href="${esc(p.repo)}/issues/new" target="_blank" rel="noopener">💬 Сообщить о проблеме</a>
         <a class="action-btn" href="${esc(p.repo)}" target="_blank" rel="noopener">Репозиторий на GitHub</a>
-      </div>`;
+      </div>
+      <div class="login-hint members-note">Эти две кнопки ведут в закрытый репозиторий программы. Они открываются только участникам организации ${esc(catalog.org)}, вошедшим в GitHub.</div>`;
   }
 
   function versionsPanel(p) {
@@ -105,7 +106,7 @@
           <div class="product-desc">${esc(p.description)}</div>
           <div class="main-download">
             ${assetButton(pickAsset(p.versions[0]))}
-            <div class="login-hint">${loginHint(org)}</div>
+            <div class="login-hint">${downloadHint(catalog)}</div>
           </div>
         </div>
       </div>
@@ -131,7 +132,7 @@
     const id = new URLSearchParams(location.search).get('id');
     try {
       const data = await loadCatalog();
-      org = data.org;
+      catalog = data;
       product = (data.products || []).find(p => p.id === id);
     } catch {
       root.innerHTML = '<div class="not-found">Не удалось загрузить каталог</div>';

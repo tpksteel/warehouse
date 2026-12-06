@@ -45,7 +45,8 @@ jobs:
 
       - name: Collect releases
         env:
-          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}   # читает закрытые репозитории
+          MIRROR_TOKEN: ${{ github.token }}          # пишет копии файлов в релизы этого репозитория
         run: python3 scripts/collect.py
 
       - name: Save catalog
