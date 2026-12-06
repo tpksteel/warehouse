@@ -12,38 +12,71 @@
   картинка     файл с «preview» или «screenshot» в имени (png, jpg, webp, gif)
   версия Tekla тема репозитория tekla-2021, год в имени файла или в описании
 
-Если в настройках включено public_downloads, файлы каждого релиза копируются
-в релизы этого (открытого) репозитория, и страница ссылается на копии: тогда
-скачать программу может любой, а не только участник организации.
+Кто может скачать файлы, задаёт настройка access:
+
+  members   ссылки ведут на закрытые релизы: скачивают только участники организации
+  public    файлы копируются в релизы этого (открытого) репозитория: скачивает любой
+  password  каталог, картинки и файлы шифруются паролем из CATALOG_PASSWORD
+            и лежат в docs; страница расшифровывает их после ввода пароля
 
 Запуск: python3 scripts/collect.py
 Проверка без изменений: python3 scripts/collect.py --dry-run
 Доступ к GitHub идёт через программу gh. В облаке она берёт токен из
 переменной GH_TOKEN, на компьютере использует вход, сделанный `gh auth login`.
+Проверка на копии страницы: переменные CATALOG_CONFIG (файл настроек) и CATALOG_DOCS
+(папка страницы) и ключ --local, с которым релизы на GitHub не меняются.
 """
+import base64
 import hashlib
+import hmac
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
+import unicodedata
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parent.parent
-CONFIG = json.loads((ROOT / "catalog.config.json").read_text(encoding="utf-8"))
+CONFIG = json.loads(Path(os.environ.get("CATALOG_CONFIG") or ROOT / "catalog.config.json").read_text(encoding="utf-8"))
 ORG = CONFIG["org"]
-DOCS = ROOT / "docs"
+DOCS = Path(os.environ.get("CATALOG_DOCS") or ROOT / "docs")
 IMAGES = DOCS / "images"
-CATALOG = DOCS / "catalog.json"
+FILES = DOCS / "files"                 # зашифрованные файлы программ (access: password)
+CATALOG = DOCS / "catalog.json"        # каталог; при access: password в нём только соль и число итераций
+SEALED_CATALOG = DOCS / "catalog.enc"  # зашифрованный каталог (access: password)
 CATALOG_REPO = f"{ORG}/{CONFIG.get('catalog_repo', 'warehouse')}"
-PUBLIC = bool(CONFIG.get("public_downloads"))
+ACCESS = CONFIG.get("access", "members")
+if ACCESS not in ("members", "public", "password"):
+    sys.exit(f"catalog.config.json: access может быть members, public или password, а указано «{ACCESS}».")
+PUBLIC = ACCESS == "public"
+SEALED = ACCESS == "password"
 DRY_RUN = "--dry-run" in sys.argv
+LOCAL = "--local" in sys.argv   # пишет папку страницы, но не трогает релизы на GitHub
+
+# Журнал сборки открытого репозитория виден всем. Когда каталог закрыт паролем, имён программ
+# и файлов в журнале быть не должно: в облаке вместо них пишется обезличенный текст.
+HIDE_NAMES = SEALED and bool(os.environ.get("GITHUB_ACTIONS"))
+HIDDEN = ("Подробности скрыты: каталог закрыт паролем, а журнал сборки виден всем. "
+          "Чтобы увидеть ошибку целиком, запустите сборщик на своём компьютере (см. README).")
+
+
+def named(text, hidden):
+    """Текст для журнала: с именами или, если их надо скрыть, обезличенный."""
+    return hidden if HIDE_NAMES else text
+
+
+def http_status(error):
+    match = re.search(r"HTTP \d{3}", error)
+    return match.group(0) if match else "без кода ответа"
 
 IMAGE_RE = re.compile(r"(preview|screenshot)[^/]*\.(png|jpe?g|webp|gif)$", re.IGNORECASE)
 IMAGE_MAX_BYTES = 2 * 1024 * 1024
+IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif"}
 HEARTBEAT = timedelta(days=7)   # раз в неделю каталог переписывается, даже если ничего не менялось
 
 
@@ -59,7 +92,8 @@ def gh(path, raw=False):
         error = result.stderr.decode("utf-8", "replace").strip()
         if "HTTP 404" in error:
             return None
-        sys.exit(f"Ошибка GitHub при запросе {path}:\n{error}")
+        sys.exit(named(f"Ошибка GitHub при запросе {path}:\n{error}",
+                       f"Ошибка GitHub при чтении репозиториев ({http_status(error)}). {HIDDEN}"))
     return result.stdout
 
 
@@ -69,18 +103,24 @@ def gh_download(path, target):
         result = subprocess.run(["gh", "api", path, "-H", "Accept: application/octet-stream"],
                                 stdout=out, stderr=subprocess.PIPE)
     if result.returncode != 0:
-        sys.exit(f"Не удалось скачать {path}:\n{result.stderr.decode('utf-8', 'replace').strip()}")
+        error = result.stderr.decode("utf-8", "replace").strip()
+        sys.exit(named(f"Не удалось скачать {path}:\n{error}",
+                       f"Не удалось скачать файл программы ({http_status(error)}). {HIDDEN}"))
 
 
 def gh_write(*args):
     """Команда gh с правом записи в репозиторий каталога. В облаке это токен самой сборки
     (MIRROR_TOKEN): токен приложения умеет только читать."""
+    if DRY_RUN or LOCAL:
+        return
     env = dict(os.environ)
     if env.get("MIRROR_TOKEN"):
         env["GH_TOKEN"] = env["MIRROR_TOKEN"]
     result = subprocess.run(["gh", *args], capture_output=True, env=env)
     if result.returncode != 0:
-        sys.exit(f"Ошибка GitHub: gh {' '.join(args[:3])}\n{result.stderr.decode('utf-8', 'replace').strip()}")
+        error = result.stderr.decode("utf-8", "replace").strip()
+        sys.exit(named(f"Ошибка GitHub: gh {' '.join(args[:3])}\n{error}",
+                       f"Ошибка GitHub: gh {' '.join(args[:2])} ({http_status(error)}). {HIDDEN}"))
 
 
 def gh_json(path):
@@ -285,7 +325,7 @@ def remove_stale_copies(copies, wanted):
     """Удаляет копии релизов, которых больше нет в каталоге: программа исключена,
     релиз удалён или открытое скачивание выключено."""
     for tag in sorted(set(copies) - wanted):
-        print(f"  удаляю открытую копию {tag}")
+        print(named(f"  удаляю открытую копию {tag}", "  удаляю открытую копию"))
         if not DRY_RUN:
             gh_write("release", "delete", tag, "--repo", CATALOG_REPO, "--yes", "--cleanup-tag")
 
@@ -299,14 +339,113 @@ def without_private(value):
     return value
 
 
+# ── Каталог, закрытый паролем ───────────────────────────────────────────────
+
+KDF_ITERATIONS = 600_000   # PBKDF2-HMAC-SHA256: столько же считает страница при входе
+PASSWORD_MIN = 12          # зашифрованные данные лежат в открытом репозитории, короткий пароль подбирается
+SEAL_OVERHEAD = 28         # nonce и метка, которые шифр добавляет к файлу
+# GitHub не принимает в репозиторий файлы больше 100 МБ. Файлы больше порога остаются по ссылке для участников.
+SEALED_MAX_BYTES = min(int(CONFIG.get("sealed_file_max_mb", 50)), 95) * 1024 * 1024
+SEAL_SCRIPT = ROOT / "scripts" / "seal.mjs"
+
+
+def run_seal(key, mode, source, target, data=None):
+    """Шифрует или расшифровывает через scripts/seal.mjs (AES-256-GCM). Возвращает процесс."""
+    return subprocess.run(["node", str(SEAL_SCRIPT), mode, str(source), str(target)], input=data,
+                          capture_output=True, env={**os.environ, "CATALOG_KEY": key.hex()})
+
+
+def seal(key, target, source="-", data=None):
+    """Шифрует файл source (или байты data) в файл target."""
+    result = run_seal(key, "encrypt", source, target, data)
+    if result.returncode != 0:
+        sys.exit(f"Не удалось зашифровать {target.name}:\n{result.stderr.decode('utf-8', 'replace').strip()}")
+
+
+def unseal(key, source):
+    """Расшифрованное содержимое файла. None, если ключ не подходит."""
+    result = run_seal(key, "decrypt", source, "-")
+    if result.returncode == 2:
+        return None
+    if result.returncode != 0:
+        sys.exit(f"Не удалось расшифровать {source.name}:\n{result.stderr.decode('utf-8', 'replace').strip()}")
+    return result.stdout
+
+
+def opaque_name(key, *parts):
+    """Имя зашифрованного файла. По нему не видно, что внутри, и оно одно и то же от запуска
+    к запуску: уже зашифрованный файл не шифруется заново. При смене пароля имена меняются."""
+    naming_key = hmac.new(key, b"tpk-catalog/names", hashlib.sha256).digest()
+    return hmac.new(naming_key, "\n".join(parts).encode("utf-8"), hashlib.sha256).hexdigest()[:32] + ".bin"
+
+
+def open_vault(vault):
+    """(ключ, соль, прошлый каталог). vault: соль и число итераций из catalog.json, если каталог
+    уже закрыт. Новый ключ и пустой каталог, если пароль сменили или каталог до сих пор был
+    открытым: тогда всё шифруется заново."""
+    password = unicodedata.normalize("NFC", os.environ.get("CATALOG_PASSWORD", "")).strip()
+    if not password:
+        sys.exit("Каталог закрыт паролем (access: password), но пароль сборщику не задан: "
+                 "нет секрета CATALOG_PASSWORD. См. README. Каталог не изменён.")
+    if len(password) < PASSWORD_MIN:
+        sys.exit(f"Пароль каталога короче {PASSWORD_MIN} знаков: такой подбирается перебором. "
+                 "Задайте пароль длиннее. Каталог не изменён.")
+    if not shutil.which("node"):
+        sys.exit("Для шифрования каталога нужна программа node (Node.js), а она не найдена. Каталог не изменён.")
+    if vault and SEALED_CATALOG.exists():
+        if vault.get("iterations") == KDF_ITERATIONS:
+            salt = base64.b64decode(vault["salt"])
+            key = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, KDF_ITERATIONS, 32)
+            previous = unseal(key, SEALED_CATALOG)
+            if previous is not None:
+                return key, salt, json.loads(previous)
+        print("  пароль сменился: каталог и файлы шифруются заново")
+    salt = os.urandom(16)
+    return hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, KDF_ITERATIONS, 32), salt, {}
+
+
+def seal_version(full_name, version, key, wanted):
+    """Кладёт зашифрованные файлы версии в docs/files и переводит ссылки на них."""
+    for asset in version["assets"]:
+        asset["downloads"] = 0   # страница отдаёт файлы сама: скачивания никто не считает
+        if asset["size"] > SEALED_MAX_BYTES:
+            asset["membersOnly"] = True   # слишком большой для репозитория: остаётся ссылка для участников
+            continue
+        name = opaque_name(key, "file", full_name, version["_tag"], asset["name"], str(asset["size"]), str(asset["_id"]))
+        target = FILES / name
+        wanted.add(name)
+        if not (target.exists() and target.stat().st_size == asset["size"] + SEAL_OVERHEAD):
+            print(named(f"    шифрую {asset['name']}", f"    шифрую файл, {asset['size'] // 1024} КБ"))
+            if not DRY_RUN:
+                with tempfile.TemporaryDirectory() as tmp:
+                    plain = Path(tmp) / "file"
+                    gh_download(f"repos/{full_name}/releases/assets/{asset['_id']}", plain)
+                    if plain.stat().st_size != asset["size"]:
+                        sys.exit(named(f"Файл {asset['name']} из {full_name} скачался не полностью. Каталог не изменён.",
+                                       "Файл программы скачался не полностью. Каталог не изменён."))
+                    FILES.mkdir(parents=True, exist_ok=True)
+                    seal(key, target, plain)
+        asset["file"] = f"files/{name}"
+        del asset["url"]
+
+
+def remove_extra(folder, keep):
+    """Удаляет из папки страницы файлы, которые каталогу больше не нужны."""
+    if folder.is_dir():
+        for item in folder.iterdir():
+            if item.is_file() and item.name not in keep and not item.name.startswith("."):
+                item.unlink()
+
+
 # ── Картинка и автор ────────────────────────────────────────────────────────
 
 def git_blob_sha(data):
     return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
 
 
-def collect_image(full_name, repo_name, branch):
-    """Копирует картинку программы в docs/images: приватный репозиторий снаружи не виден."""
+def collect_image(full_name, repo_name, branch, key):
+    """Копирует картинку программы в docs/images: приватный репозиторий снаружи не виден.
+    В закрытом каталоге картинка шифруется, а её имя ничего не говорит о программе."""
     tree = gh_json(f"repos/{full_name}/git/trees/{quote(branch, safe='')}?recursive=1") or {}
     candidates = [
         item for item in tree.get("tree", [])
@@ -315,9 +454,19 @@ def collect_image(full_name, repo_name, branch):
     if not candidates:
         return None
     best = min(candidates, key=lambda item: (item["path"].count("/"), item["path"]))
-    target = IMAGES / f"{repo_name}{Path(best['path']).suffix.lower()}"
+    suffix = Path(best["path"]).suffix.lower()
+    source = f"repos/{full_name}/contents/{quote(best['path'])}?ref={quote(branch, safe='')}"
+    if SEALED:
+        target = IMAGES / opaque_name(key, "image", full_name, best["sha"])
+        if not target.exists() and not DRY_RUN:
+            data = gh(source, raw=True)
+            if data is None:
+                return None
+            seal(key, target, data=data)
+        return {"file": f"images/{target.name}", "type": IMAGE_TYPES[suffix]}
+    target = IMAGES / f"{repo_name}{suffix}"
     if not (target.exists() and git_blob_sha(target.read_bytes()) == best["sha"]):
-        data = gh(f"repos/{full_name}/contents/{quote(best['path'])}?ref={quote(branch, safe='')}", raw=True)
+        data = gh(source, raw=True)
         if data is None:
             return None
         target.write_bytes(data)
@@ -345,7 +494,7 @@ def collect_author(full_name, readme):
 
 # ── Сборка каталога ─────────────────────────────────────────────────────────
 
-def collect_product(repo, copies, wanted):
+def collect_product(repo, copies, wanted, key, sealed_files):
     full_name, name, branch = repo["full_name"], repo["name"], repo["default_branch"]
     versions = collect_versions(full_name)
     if not versions:
@@ -353,9 +502,11 @@ def collect_product(repo, copies, wanted):
     readme_bytes = gh(f"repos/{full_name}/readme", raw=True)
     readme = readme_bytes.decode("utf-8", "replace") if readme_bytes else ""
     title = readme_title(readme) or name
-    if PUBLIC:
-        for version in versions:
+    for version in versions:
+        if PUBLIC:
             publish_version(full_name, name, title, version, copies, wanted)
+        elif SEALED:
+            seal_version(full_name, version, key, sealed_files)
     author, author_url = collect_author(full_name, readme)
     instructions = None
     if readme and CONFIG.get("publish_readme"):
@@ -367,7 +518,7 @@ def collect_product(repo, copies, wanted):
         "author": author,
         "authorUrl": author_url,
         "repo": repo["html_url"],
-        "image": collect_image(full_name, name, branch),
+        "image": collect_image(full_name, name, branch, key),
         "tekla": tekla_versions(repo, versions),
         "downloads": sum(a["downloads"] for v in versions for a in v["assets"]),
         "instructions": instructions,
@@ -386,19 +537,26 @@ def main():
     if not repos:
         sys.exit(f"GitHub не вернул ни одного репозитория организации {ORG}. Проверьте, что приложение GitHub установлено на все репозитории. Каталог не изменён.")
 
-    copies, wanted = load_copies(), set()
+    stored = json.loads(CATALOG.read_text(encoding="utf-8")) if CATALOG.exists() else {}
+    if SEALED:
+        key, salt, previous = open_vault(stored.get("sealed"))
+    else:
+        key, salt = None, None
+        previous = {} if "sealed" in stored else stored   # закрытый каталог открываем: пишем заново
+
+    copies, wanted, sealed_files = load_copies(), set(), set()
     products = []
     for repo in sorted(repos, key=lambda r: r["name"]):
-        product = collect_product(repo, copies, wanted)
+        product = collect_product(repo, copies, wanted, key, sealed_files)
         if product:
             products.append(product)
-            print(f"  {repo['name']}: {product['name']}, версий: {len(product['versions'])}")
-        else:
+            print(named(f"  {repo['name']}: {product['name']}, версий: {len(product['versions'])}",
+                        f"  программа {len(products)}, версий: {len(product['versions'])}"))
+        elif not HIDE_NAMES:
             print(f"  {repo['name']}: релизов нет, пропущен")
     products.sort(key=lambda p: (p["versions"][0]["date"], p["id"]), reverse=True)
     products = without_private(products)
 
-    previous = json.loads(CATALOG.read_text(encoding="utf-8")) if CATALOG.exists() else {}
     if previous.get("products") and not products and "--allow-empty" not in sys.argv:
         sys.exit("Ни у одной программы не нашлось релизов, хотя раньше они были. Каталог не изменён.")
 
@@ -411,20 +569,33 @@ def main():
     fresh = False
     if previous.get("updatedAt"):
         fresh = now - datetime.strptime(previous["updatedAt"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc) < HEARTBEAT
-    body = {"org": ORG, "publicDownloads": PUBLIC, "products": products}
+    body = {"org": ORG, "access": ACCESS, "products": products}
     if {k: v for k, v in previous.items() if k != "updatedAt"} == body and fresh:
         print("Изменений нет.")
         return
 
-    keep = {Path(p["image"]).name for p in products if p["image"]}
-    for image in IMAGES.iterdir():
-        if image.is_file() and image.name not in keep and not image.name.startswith("."):
-            image.unlink()
+    images = (p["image"] for p in products if p["image"])
+    remove_extra(IMAGES, {Path(image["file"] if SEALED else image).name for image in images})
+    remove_extra(FILES, sealed_files)
 
     catalog = {"updatedAt": now.strftime("%Y-%m-%dT%H:%M:%SZ"), **body}
-    CATALOG.write_text(json.dumps(catalog, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    text = json.dumps(catalog, ensure_ascii=False, indent=2) + "\n"
+    if SEALED:
+        # Сам каталог зашифрован. В catalog.json остаётся только то, из чего страница получает ключ по паролю.
+        seal(key, SEALED_CATALOG, data=text.encode("utf-8"))
+        vault = {"kdf": "PBKDF2-HMAC-SHA256", "iterations": KDF_ITERATIONS, "salt": base64.b64encode(salt).decode("ascii")}
+        CATALOG.write_text(json.dumps({"access": ACCESS, "sealed": vault}, indent=2) + "\n", encoding="utf-8")
+    else:
+        CATALOG.write_text(text, encoding="utf-8")
+        SEALED_CATALOG.unlink(missing_ok=True)
     print(f"Каталог обновлён: программ {len(products)}.")
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception as error:
+        if not HIDE_NAMES:
+            raise
+        # Обычный отчёт об ошибке показал бы имена программ и репозиториев.
+        sys.exit(f"Сборщик остановился с ошибкой {type(error).__name__}. {HIDDEN}")

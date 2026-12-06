@@ -1,6 +1,6 @@
 # Обновление каталога программ.
 # По расписанию читает релизы всех репозиториев организации и, если что-то изменилось,
-# записывает docs/catalog.json. Страница (GitHub Pages, папка docs) обновляется сама.
+# записывает каталог в папку docs. Страница (GitHub Pages, папка docs) обновляется сама.
 #
 # Сборщику нужен доступ на чтение репозиториев организации. Его даёт GitHub App,
 # установленное на организацию: переменная APP_CLIENT_ID и секрет APP_PRIVATE_KEY.
@@ -49,6 +49,7 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}   # читает закрытые репозитории
           MIRROR_TOKEN: ${{ github.token }}          # пишет копии файлов в релизы этого репозитория
+          CATALOG_PASSWORD: ${{ secrets.CATALOG_PASSWORD }}   # пароль каталога, нужен при access: password
         run: python3 scripts/collect.py
 
       - name: Save catalog

@@ -28,12 +28,42 @@ header {
 }
 #search::placeholder { color: rgba(255,255,255,0.55); }
 #search:focus { background: rgba(255,255,255,0.25); }
-.back-link {
-  margin-left: auto; color: rgba(255,255,255,0.85); text-decoration: none;
+.back-link, .sign-out {
+  color: rgba(255,255,255,0.85); text-decoration: none; flex-shrink: 0;
   font-size: 0.9rem; padding: 6px 14px; border: 1.5px solid rgba(255,255,255,0.3);
   border-radius: 20px; transition: background 0.15s, border-color 0.15s;
 }
-.back-link:hover { background: rgba(255,255,255,0.1); border-color: rgba(255,255,255,0.6); }
+.back-link { margin-left: auto; }
+.back-link:hover, .sign-out:hover { background: rgba(255,255,255,0.1); border-color: rgba(255,255,255,0.6); }
+
+/* ── Вход по паролю (каталог с access: password) ── */
+.lock-screen {
+  position: fixed; inset: 0; z-index: 1000; background: #f0f4f8; padding: 20px;
+  display: flex; align-items: center; justify-content: center;
+}
+.lock-box {
+  width: 100%; max-width: 360px; background: white; border-radius: 12px; overflow: hidden;
+  box-shadow: 0 4px 24px rgba(30,58,95,0.18);
+}
+.lock-head { background: #1e3a5f; padding: 10px; display: flex; justify-content: center; }
+.lock-head img { height: 56px; width: auto; display: block; }
+.lock-body { padding: 24px 28px 28px; display: flex; flex-direction: column; gap: 14px; }
+.lock-title { font-size: 1.05rem; font-weight: 700; color: #1e3a5f; text-align: center; }
+.lock-input {
+  width: 100%; padding: 10px 14px; font-size: 1rem; color: #1a2332;
+  border: 1.5px solid #cbd5e1; border-radius: 8px; outline: none;
+}
+.lock-input:focus { border-color: #2d6a9f; }
+.lock-remember { display: flex; align-items: center; gap: 8px; font-size: 0.85rem; color: #475569; cursor: pointer; }
+.lock-submit {
+  padding: 10px 20px; background: #1e3a5f; color: white; border: none; border-radius: 8px;
+  font-size: 0.95rem; font-weight: 600; cursor: pointer;
+}
+.lock-submit:hover { background: #2d6a9f; }
+.lock-submit:disabled { background: #94a3b8; cursor: progress; }
+.lock-error { min-height: 1.2em; font-size: 0.85rem; color: #b91c1c; text-align: center; }
+/* Файл скачивается и расшифровывается: кнопка ждёт. */
+a.busy { opacity: 0.55; cursor: progress; }
 
 /* ── Фильтры ── */
 .filters {

@@ -81,7 +81,7 @@
     const tekla = state.tekla !== 'all' ? state.tekla : null;
     const asset = pickAsset(p.versions[0], tekla);
     return asset
-      ? `<a class="download-btn" href="${esc(asset.url)}" title="${esc(asset.name)} · ${formatSize(asset.size)}">${DL_SVG}</a>`
+      ? `<a class="download-btn" ${downloadAttrs(asset)} title="${esc(asset.name)} · ${formatSize(asset.size)}">${DL_SVG}</a>`
       : '';
   }
 
@@ -95,9 +95,7 @@
   }
 
   function cardHTML(p) {
-    const image = p.image
-      ? `<img class="card-image" src="${esc(p.image)}" alt="" loading="lazy">`
-      : `<div class="card-image-placeholder">&#128230;</div>`;
+    const image = imageTag(p.image, 'card-image') || `<div class="card-image-placeholder">&#128230;</div>`;
     return `<div class="card" data-id="${esc(p.id)}">
       ${image}
       <div class="card-body">
@@ -112,9 +110,7 @@
   }
 
   function tileHTML(p) {
-    const image = p.image
-      ? `<img class="list-tile-img" src="${esc(p.image)}" alt="" loading="lazy">`
-      : `<div class="list-tile-img-placeholder">&#128230;</div>`;
+    const image = imageTag(p.image, 'list-tile-img') || `<div class="list-tile-img-placeholder">&#128230;</div>`;
     return `<div class="list-tile" data-id="${esc(p.id)}">
       ${image}
       <div class="list-tile-body">
@@ -135,6 +131,7 @@
       : state.view === 'grid'
         ? `<div class="grid">${list.map(cardHTML).join('')}</div>`
         : `<div class="list-grid">${list.map(tileHTML).join('')}</div>`;
+    showSealedImages(el('catalog-output'));
   }
 
   /* ── фильтры ── */
@@ -191,6 +188,8 @@
     products = data.products || [];
     fillSelect(el('tekla-filter'), 'Все версии Tekla', [...new Set(products.flatMap(p => p.tekla))].sort(), v => `Tekla ${v}`);
     fillSelect(el('author-filter'), 'Все авторы', [...new Set(products.map(p => p.author).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ru')));
+    // В закрытом каталоге скачивания не считаются: сортировать по ним нечего.
+    if (!products.some(p => p.downloads)) el('sort-select').querySelector('[value="downloads"]').remove();
     el('meta-hint').innerHTML = downloadHint(data);
     if (data.updatedAt) {
       el('meta-updated').textContent = 'Обновлено: ' + new Date(data.updatedAt).toLocaleString('ru-RU',

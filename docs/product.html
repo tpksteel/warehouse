@@ -42,7 +42,9 @@
 
   function assetButton(asset) {
     const tekla = asset.tekla ? ` · Tekla ${esc(asset.tekla)}` : '';
-    return `<a class="download-btn-lg" href="${esc(asset.url)}">${DL_SVG}${esc(asset.name)} <small>${formatSize(asset.size)}${tekla}</small></a>`;
+    // Слишком большой файл в закрытый каталог не попадает: он остаётся в закрытом репозитории.
+    const members = asset.membersOnly ? ' · только для участников организации' : '';
+    return `<a class="download-btn-lg" ${downloadAttrs(asset)}>${DL_SVG}${esc(asset.name)} <small>${formatSize(asset.size)}${tekla}${members}</small></a>`;
   }
 
   function infoPanel(p) {
@@ -56,7 +58,7 @@
         ${p.tekla.length ? `<tr><th>Версия Tekla</th><td>${esc(p.tekla.join(', '))}</td></tr>` : ''}
         <tr><th>Последняя версия</th><td>${esc(latest.version)} от ${formatDate(latest.date)}</td></tr>
         <tr><th>Всего версий</th><td>${p.versions.length}</td></tr>
-        <tr><th>Скачиваний</th><td>${p.downloads}</td></tr>
+        ${p.downloads ? `<tr><th>Скачиваний</th><td>${p.downloads}</td></tr>` : ''}
       </table>
       <div class="info-actions">
         <a class="action-btn" href="${esc(p.repo)}/issues/new" target="_blank" rel="noopener">💬 Сообщить о проблеме</a>
@@ -87,9 +89,7 @@
 
   function render() {
     const p = product;
-    const image = p.image
-      ? `<img class="main-image" src="${esc(p.image)}" alt="">`
-      : `<div class="main-image-placeholder">&#128230;</div>`;
+    const image = imageTag(p.image, 'main-image', false) || `<div class="main-image-placeholder">&#128230;</div>`;
     const tabs = [['info', 'Сведения'], ['versions', 'Версии']];
     if (p.instructions) tabs.push(['instructions', 'Инструкция']);
     const panels = {
@@ -117,6 +117,7 @@
         <div class="tab-panel">${panels[activeTab]()}</div>
       </div>`;
 
+    showSealedImages(document.getElementById('product-root'));
     document.querySelectorAll('.tab-btn').forEach(button => button.addEventListener('click', () => {
       activeTab = button.dataset.tab;
       render();
