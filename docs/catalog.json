@@ -1,6 +1,7 @@
 {
-  "updatedAt": "2026-12-01T14:54:08Z",
+  "updatedAt": "2026-12-06T14:16:46Z",
   "org": "tpksteel",
+  "publicDownloads": true,
   "products": [
     {
       "id": "tekla-model-compare",
@@ -23,7 +24,7 @@
             {
               "name": "TeklaCompare-2026.12.01.2.zip",
               "size": 413280,
-              "url": "https://github.com/tpksteel/tekla-model-compare/releases/download/v2026.12.01.2/TeklaCompare-2026.12.01.2.zip",
+              "url": "https://github.com/tpksteel/warehouse/releases/download/tekla-model-compare-v2026.12.01.2/TeklaCompare-2026.12.01.2.zip",
               "tekla": null,
               "downloads": 1
             }
@@ -54,7 +55,7 @@
             {
               "name": "DimOnSections_2021-2026.12.01.3.exe",
               "size": 212992,
-              "url": "https://github.com/tpksteel/dim-on-sections/releases/download/v2026.12.01.3/DimOnSections_2021-2026.12.01.3.exe",
+              "url": "https://github.com/tpksteel/warehouse/releases/download/dim-on-sections-v2026.12.01.3/DimOnSections_2021-2026.12.01.3.exe",
               "tekla": "2021",
               "downloads": 0
             }
@@ -85,7 +86,7 @@
             {
               "name": "ColAssemlyDrw_2021-2026.12.01.2.exe",
               "size": 167936,
-              "url": "https://github.com/tpksteel/col-assembly-drw/releases/download/v2026.12.01.2/ColAssemlyDrw_2021-2026.12.01.2.exe",
+              "url": "https://github.com/tpksteel/warehouse/releases/download/col-assembly-drw-v2026.12.01.2/ColAssemlyDrw_2021-2026.12.01.2.exe",
               "tekla": "2021",
               "downloads": 0
             }
