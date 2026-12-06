@@ -61,5 +61,6 @@ jobs:
           fi
           git config user.name "TPK Collector"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "Каталог: обновление $(date -u +%Y-%m-%d)"
+          # -q: без списка файлов. Журнал открытого репозитория виден всем.
+          git commit -q -m "Каталог: обновление $(date -u +%Y-%m-%d)"
           git push
