@@ -1,6 +1,6 @@
 {
   "org": "tpksteel",
-  "exclude": ["warehouse", "claude-standard"],
+  "exclude": ["warehouse", "claude-standard", "tekla-model-compare", "ifc-share", "col-assembly-drw", "dim-on-sections"],
   "people": {
     "WisnakeX": "Волков Андрей",
     "learnpartner": "Куликов Павел",
