@@ -526,6 +526,39 @@ def collect_product(repo, copies, wanted, key, sealed_files):
     }
 
 
+def slack_webhook():
+    """Адрес входящего вебхука Slack для формы «Сообщить о проблеме» (секрет SLACK_WEBHOOK_URL).
+    Адрес секретный: по нему любой может писать в канал. Поэтому он попадает только в
+    зашифрованный каталог (access: password), и его видят лишь те, кто знает пароль."""
+    url = os.environ.get("SLACK_WEBHOOK_URL", "").strip()
+    if not url:
+        return None
+    if not url.startswith("https://hooks.slack.com/"):
+        print("  SLACK_WEBHOOK_URL не похож на адрес вебхука Slack (https://hooks.slack.com/...): форма отключена")
+        return None
+    if not SEALED:
+        print("  SLACK_WEBHOOK_URL задан, но каталог не закрыт паролем: адрес Slack на страницу не выводится")
+        return None
+    return url
+
+
+def slack_upload():
+    """Токен бота Slack (секрет SLACK_BOT_TOKEN, право files:write) и канал (SLACK_CHANNEL_ID):
+    с ними форма «Сообщить о проблеме» прикладывает картинки. Как и вебхук, токен попадает
+    только в зашифрованный каталог."""
+    token = os.environ.get("SLACK_BOT_TOKEN", "").strip()
+    channel = os.environ.get("SLACK_CHANNEL_ID", "").strip()
+    if not token and not channel:
+        return None
+    if not token.startswith("xoxb-") or not channel:
+        print("  Для картинок нужны оба секрета: SLACK_BOT_TOKEN (xoxb-...) и SLACK_CHANNEL_ID. Картинки отключены")
+        return None
+    if not SEALED:
+        print("  SLACK_BOT_TOKEN задан, но каталог не закрыт паролем: токен на страницу не выводится")
+        return None
+    return {"token": token, "channel": channel}
+
+
 def main():
     if os.environ.get("GITHUB_ACTIONS") and not os.environ.get("GH_TOKEN"):
         sys.exit("Сборщику не выдан доступ к репозиториям организации: не настроено приложение GitHub "
@@ -570,6 +603,12 @@ def main():
     if previous.get("updatedAt"):
         fresh = now - datetime.strptime(previous["updatedAt"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc) < HEARTBEAT
     body = {"org": ORG, "access": ACCESS, "products": products}
+    report = slack_webhook()
+    if report:
+        body["slack"] = report
+        upload = slack_upload()
+        if upload:
+            body["slackUpload"] = upload
     if {k: v for k, v in previous.items() if k != "updatedAt"} == body and fresh:
         print("Изменений нет.")
         return
