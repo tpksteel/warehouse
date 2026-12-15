@@ -61,10 +61,186 @@
         ${p.downloads ? `<tr><th>Скачиваний</th><td>${p.downloads}</td></tr>` : ''}
       </table>
       <div class="info-actions">
-        <a class="action-btn" href="${esc(p.repo)}/issues/new" target="_blank" rel="noopener">💬 Сообщить о проблеме</a>
+        ${catalog.slack
+          ? '<button class="action-btn" type="button" id="report-btn">💬 Сообщить о проблеме</button>'
+          : `<a class="action-btn" href="${esc(p.repo)}/issues/new" target="_blank" rel="noopener">💬 Сообщить о проблеме</a>`}
         <a class="action-btn" href="${esc(p.repo)}" target="_blank" rel="noopener">Репозиторий на GitHub</a>
       </div>
-      <div class="login-hint members-note">Эти две кнопки ведут в закрытый репозиторий программы. Они открываются только участникам организации ${esc(catalog.org)}, вошедшим в GitHub.</div>`;
+      <div class="login-hint members-note">${catalog.slack ? 'Репозиторий программы закрытый: он открывается' : 'Эти две кнопки ведут в закрытый репозиторий программы. Они открываются'} только участникам организации ${esc(catalog.org)}, вошедшим в GitHub.</div>`;
+  }
+
+  // Slack понимает <, > и & как разметку: экранируем текст пользователя.
+  function slackText(value) {
+    return String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  const REPORT_MAX_FILES = 5;
+  const REPORT_MAX_MB = 10;
+
+  // Методы Slack API разрешают вызов из браузера (CORS), если токен передан в теле формы.
+  async function slackApi(method, params) {
+    const response = await fetch('https://slack.com/api/' + method, {
+      method: 'POST', body: new URLSearchParams({ token: catalog.slackUpload.token, ...params }),
+    });
+    const answer = await response.json();
+    if (!answer.ok) throw new Error(answer.error || 'slack');
+    return answer;
+  }
+
+  // Картинки: получаем адрес загрузки, отдаём файл, затем публикуем все файлы одним
+  // сообщением в канал. Ответ сервера загрузки браузеру не виден (no-cors); если файл
+  // не дошёл, Slack откажет на последнем шаге.
+  async function sendWithImages(text, images) {
+    const files = [];
+    for (const [index, image] of images.entries()) {
+      const name = image.name && image.name !== 'image.png' ? image.name : `снимок-${index + 1}.${(image.type.split('/')[1] || 'png')}`;
+      const { upload_url, file_id } = await slackApi('files.getUploadURLExternal', { filename: name, length: String(image.size) });
+      const body = new FormData();
+      body.append('file', image, name);
+      await fetch(upload_url, { method: 'POST', mode: 'no-cors', body });
+      files.push({ id: file_id, title: name });
+    }
+    await slackApi('files.completeUploadExternal', {
+      files: JSON.stringify(files), channel_id: catalog.slackUpload.channel, initial_comment: text,
+    });
+  }
+
+  // Текст без картинок уходит во входящий вебхук. Тело как форма (payload=...): так браузер
+  // не делает предварительный запрос, который вебхук не пропускает. Ответ не виден (no-cors).
+  async function sendText(text) {
+    await fetch(catalog.slack, {
+      method: 'POST', mode: 'no-cors',
+      body: new URLSearchParams({ payload: JSON.stringify({ text }) }),
+    });
+  }
+
+  // Форма «Сообщить о проблеме». Адрес вебхука и токен бота лежат в зашифрованном каталоге.
+  function openReport(p) {
+    const version = (selected || p.versions[0]).version;
+    const withImages = Boolean(catalog.slackUpload);
+    const images = [];
+    const screen = document.createElement('div');
+    screen.className = 'report-screen';
+    screen.innerHTML = `
+      <form class="report-box">
+        <div class="report-title">Сообщить о проблеме</div>
+        <div class="report-product">${esc(p.name)} · версия ${esc(version)}</div>
+        <label class="report-label"><span>Что случилось <span class="report-required">*</span></span>
+          <textarea class="lock-input report-text" rows="6" maxlength="3000" required
+            placeholder="Опишите, что делали и что пошло не так"></textarea>
+        </label>
+        ${withImages ? `
+        <div class="report-label">Картинки
+          <div class="report-drop">
+            <button class="action-btn report-pick" type="button">Выбрать файлы</button>
+            <span>или вставьте снимок экрана: Ctrl+V</span>
+            <input class="report-file" type="file" accept="image/*" multiple hidden>
+          </div>
+          <div class="report-thumbs"></div>
+        </div>` : ''}
+        <label class="report-label">Ваше имя
+          <input class="lock-input report-name" maxlength="100" autocomplete="name">
+        </label>
+        <label class="report-label">Как с вами связаться
+          <input class="lock-input report-contact" maxlength="200" placeholder="Почта или телефон" autocomplete="email">
+        </label>
+        <div class="lock-error report-status" role="alert"></div>
+        <div class="report-buttons">
+          <button class="action-btn report-cancel" type="button">Отмена</button>
+          <button class="lock-submit report-send" type="submit">Отправить</button>
+        </div>
+      </form>`;
+    document.body.appendChild(screen);
+    const form = screen.querySelector('form');
+    const status = screen.querySelector('.report-status');
+    const send = screen.querySelector('.report-send');
+
+    function showThumbs() {
+      const box = screen.querySelector('.report-thumbs');
+      box.querySelectorAll('img').forEach(img => URL.revokeObjectURL(img.src));
+      box.innerHTML = images.map((image, i) => `
+        <div class="report-thumb"><img src="${URL.createObjectURL(image)}" alt="">
+          <button type="button" data-i="${i}" title="Убрать">✕</button></div>`).join('');
+      box.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
+        images.splice(Number(b.dataset.i), 1);
+        showThumbs();
+      }));
+    }
+    function addImages(list) {
+      status.textContent = '';
+      for (const file of list) {
+        if (!file.type.startsWith('image/')) continue;
+        if (images.length >= REPORT_MAX_FILES) { status.textContent = `Не больше ${REPORT_MAX_FILES} картинок.`; break; }
+        if (file.size > REPORT_MAX_MB * 1024 * 1024) { status.textContent = `Картинка больше ${REPORT_MAX_MB} МБ не прикладывается.`; continue; }
+        images.push(file);
+      }
+      showThumbs();
+    }
+    function onPaste(e) {
+      const files = [...(e.clipboardData?.files || [])];
+      if (files.some(f => f.type.startsWith('image/'))) { e.preventDefault(); addImages(files); }
+    }
+    function onKey(e) { if (e.key === 'Escape') close(); }
+    function close() {
+      screen.querySelectorAll('.report-thumbs img').forEach(img => URL.revokeObjectURL(img.src));
+      screen.remove();
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('paste', onPaste);
+    }
+
+    if (withImages) {
+      const input = screen.querySelector('.report-file');
+      screen.querySelector('.report-pick').addEventListener('click', () => input.click());
+      input.addEventListener('change', () => { addImages(input.files); input.value = ''; });
+      const drop = screen.querySelector('.report-drop');
+      drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('over'); });
+      drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+      drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('over'); addImages(e.dataTransfer.files); });
+      document.addEventListener('paste', onPaste);
+    }
+    screen.querySelector('.report-cancel').addEventListener('click', close);
+    screen.addEventListener('click', e => { if (e.target === screen) close(); });
+    document.addEventListener('keydown', onKey);
+    screen.querySelector('.report-text').focus();
+
+    form.addEventListener('submit', async e => {
+      e.preventDefault();
+      const text = form.querySelector('.report-text').value.trim();
+      const name = form.querySelector('.report-name').value.trim();
+      const contact = form.querySelector('.report-contact').value.trim();
+      if (!text) return;
+      const page = location.href.split('#')[0];
+      const lines = [
+        `:warning: *Сообщение о проблеме* — <${page}|${slackText(p.name)}>, версия ${slackText(version)}`,
+        text.split('\n').map(line => '>' + slackText(line)).join('\n'),
+        `*От:* ${slackText(name || 'не указано')}${contact ? ' · ' + slackText(contact) : ''}`,
+      ];
+      send.disabled = true;
+      status.textContent = images.length ? 'Отправляю картинки...' : 'Отправляю...';
+      let note = '';
+      try {
+        if (images.length) {
+          try {
+            await sendWithImages(lines.join('\n'), images);
+          } catch (error) {
+            // Картинки не прошли: текст всё равно доходит, с пометкой для разработчиков.
+            if (error instanceof TypeError) throw error;
+            await sendText(lines.join('\n') + `\n_Картинки (${images.length}) приложить не удалось: ${slackText(error.message)}_`);
+            note = ' Картинки приложить не удалось, но текст дошёл.';
+          }
+        } else {
+          await sendText(lines.join('\n'));
+        }
+        form.innerHTML = `
+          <div class="report-title">Спасибо!</div>
+          <div class="report-done">Сообщение отправлено разработчикам.${note} Если вы оставили контакт, с вами свяжутся.</div>
+          <div class="report-buttons"><button class="lock-submit" type="button">Закрыть</button></div>`;
+        form.querySelector('button').addEventListener('click', close);
+      } catch {
+        send.disabled = false;
+        status.textContent = 'Не удалось отправить: нет связи. Попробуйте ещё раз.';
+      }
+    });
   }
 
   function versionsPanel(p) {
@@ -122,6 +298,7 @@
       activeTab = button.dataset.tab;
       render();
     }));
+    document.getElementById('report-btn')?.addEventListener('click', () => openReport(p));
     document.getElementById('ver-select')?.addEventListener('change', e => {
       selected = p.versions.find(v => v.version === e.target.value) || p.versions[0];
       render();

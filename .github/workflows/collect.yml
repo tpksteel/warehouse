@@ -50,6 +50,9 @@ jobs:
           GH_TOKEN: ${{ steps.app.outputs.token }}   # читает закрытые репозитории
           MIRROR_TOKEN: ${{ github.token }}          # пишет копии файлов в релизы этого репозитория
           CATALOG_PASSWORD: ${{ secrets.CATALOG_PASSWORD }}   # пароль каталога, нужен при access: password
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }} # куда форма «Сообщить о проблеме» шлёт сообщения
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}     # бот Slack с files:write: картинки в сообщениях
+          SLACK_CHANNEL_ID: ${{ secrets.SLACK_CHANNEL_ID }}   # канал для сообщений с картинками
         run: python3 scripts/collect.py
 
       - name: Save catalog
