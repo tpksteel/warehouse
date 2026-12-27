@@ -29,6 +29,7 @@
   <select id="sort-select" class="filter-select filter-sort" title="Сортировка">
     <option value="new">Сначала новые</option>
     <option value="name">По названию</option>
+    <option value="type">По типу продукта</option>
     <option value="downloads">По скачиваниям</option>
   </select>
 
@@ -62,6 +63,9 @@
   const el = id => document.getElementById(id);
 
   /* ── отбор и порядок ── */
+  // Плагин Tekla ставится файлом .tsep, остальное считаем приложениями.
+  const isPlugin = p => (p.versions[0].assets || []).some(a => /\.tsep$/i.test(a.name));
+
   function visibleProducts() {
     const q = state.search.trim().toLowerCase();
     const list = products.filter(p =>
@@ -72,6 +76,7 @@
     );
     // products уже отсортирован «сначала новые».
     if (state.sort === 'name') list.sort((a, b) => a.name.localeCompare(b.name, 'ru', { sensitivity: 'base' }));
+    if (state.sort === 'type') list.sort((a, b) => isPlugin(b) - isPlugin(a) || a.name.localeCompare(b.name, 'ru', { sensitivity: 'base' }));
     if (state.sort === 'downloads') list.sort((a, b) => b.downloads - a.downloads);
     return list;
   }
