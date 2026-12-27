@@ -219,6 +219,16 @@ def tekla_from_filename(name, version):
     return match.group(1) if match else None
 
 
+# Темы репозитория, которыми автор сам задаёт тип продукта.
+PRODUCT_TYPES = ("type-plugin", "type-tekla-app", "type-macro", "type-app")
+
+
+def product_type(repo):
+    """Тип из темы репозитория. None: темы нет, тип определяет страница по файлам релиза."""
+    topics = repo.get("topics") or []
+    return next((t for t in PRODUCT_TYPES if t in topics), None)
+
+
 def tekla_versions(repo, versions):
     found = set()
     for topic in repo.get("topics") or []:
@@ -520,6 +530,7 @@ def collect_product(repo, copies, wanted, key, sealed_files):
         "repo": repo["html_url"],
         "image": collect_image(full_name, name, branch, key),
         "tekla": tekla_versions(repo, versions),
+        "type": product_type(repo),
         "downloads": sum(a["downloads"] for v in versions for a in v["assets"]),
         "instructions": instructions,
         "versions": versions,
