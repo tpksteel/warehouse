@@ -63,8 +63,16 @@
   const el = id => document.getElementById(id);
 
   /* ── отбор и порядок ── */
-  // Плагин Tekla ставится файлом .tsep, остальное считаем приложениями.
-  const isPlugin = p => (p.versions[0].assets || []).some(a => /\.tsep$/i.test(a.name));
+  // Тип продукта, номер задаёт порядок: 0 плагин (.tsep), 1 приложение для Tekla, 2 макрос (.cs),
+  // 3 приложение без Tekla. Тема репозитория type-... задаёт тип явно. Без неё тип виден по файлам,
+  // а «для Tekla» значит, что у программы указана версия Tekla
+  // (тема репозитория tekla-2021, год в имени файла или «Tekla 2021» в описании).
+  const TYPES = ['type-plugin', 'type-tekla-app', 'type-macro', 'type-app'];
+  const typeRank = p => {
+    if (TYPES.includes(p.type)) return TYPES.indexOf(p.type);
+    const has = ext => (p.versions[0].assets || []).some(a => a.name.toLowerCase().endsWith(ext));
+    return has('.tsep') ? 0 : has('.cs') ? 2 : p.tekla.length ? 1 : 3;
+  };
 
   function visibleProducts() {
     const q = state.search.trim().toLowerCase();
@@ -76,7 +84,7 @@
     );
     // products уже отсортирован «сначала новые».
     if (state.sort === 'name') list.sort((a, b) => a.name.localeCompare(b.name, 'ru', { sensitivity: 'base' }));
-    if (state.sort === 'type') list.sort((a, b) => isPlugin(b) - isPlugin(a) || a.name.localeCompare(b.name, 'ru', { sensitivity: 'base' }));
+    if (state.sort === 'type') list.sort((a, b) => typeRank(a) - typeRank(b) || a.name.localeCompare(b.name, 'ru', { sensitivity: 'base' }));
     if (state.sort === 'downloads') list.sort((a, b) => b.downloads - a.downloads);
     return list;
   }
