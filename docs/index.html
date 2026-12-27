@@ -26,6 +26,14 @@
     <option value="all">Все авторы</option>
   </select>
 
+  <select id="type-filter" class="filter-select filter-type">
+    <option value="all">Все типы</option>
+    <option value="type-plugin">Плагин</option>
+    <option value="type-tekla-app">Приложение для Tekla</option>
+    <option value="type-macro">Макрос</option>
+    <option value="type-app">Приложение</option>
+  </select>
+
   <select id="sort-select" class="filter-select filter-sort" title="Сортировка">
     <option value="new">Сначала новые</option>
     <option value="name">По названию</option>
@@ -58,7 +66,7 @@
 <script>
   const STATE_KEY = 'tpksteelCatalogState';
   let products = [];
-  const state = { view: 'grid', tekla: 'all', author: 'all', sort: 'new', search: '' };
+  const state = { view: 'grid', tekla: 'all', author: 'all', type: 'all', sort: 'new', search: '' };
 
   const el = id => document.getElementById(id);
 
@@ -80,6 +88,7 @@
       // Программа без указанной версии Tekla подходит под любую.
       (state.tekla === 'all' || !p.tekla.length || p.tekla.includes(state.tekla)) &&
       (state.author === 'all' || p.author === state.author) &&
+      (state.type === 'all' || TYPES[typeRank(p)] === state.type) &&
       (!q || p.name.toLowerCase().includes(q) || p.description.toLowerCase().includes(q))
     );
     // products уже отсортирован «сначала новые».
@@ -160,11 +169,13 @@
     if (saved.view === 'grid' || saved.view === 'list') state.view = saved.view;
     if (has(el('tekla-filter'), saved.tekla)) state.tekla = saved.tekla;
     if (has(el('author-filter'), saved.author)) state.author = saved.author;
+    if (has(el('type-filter'), saved.type)) state.type = saved.type;
     if (has(el('sort-select'), saved.sort)) state.sort = saved.sort;
     if (typeof saved.search === 'string') state.search = saved.search;
 
     el('tekla-filter').value = state.tekla;
     el('author-filter').value = state.author;
+    el('type-filter').value = state.type;
     el('sort-select').value = state.sort;
     el('search').value = state.search;
     setView(state.view);
@@ -178,6 +189,7 @@
 
   el('tekla-filter').addEventListener('change', e => { state.tekla = e.target.value; render(); });
   el('author-filter').addEventListener('change', e => { state.author = e.target.value; render(); });
+  el('type-filter').addEventListener('change', e => { state.type = e.target.value; render(); });
   el('sort-select').addEventListener('change', e => { state.sort = e.target.value; render(); });
   el('search').addEventListener('input', e => { state.search = e.target.value; render(); });
   el('btn-grid').addEventListener('click', () => { setView('grid'); render(); });
